@@ -1,0 +1,14 @@
+# Runtime AI inventory (see tools/bom.py). renderfact ships no model and no dataset. Its one AI touchpoint is the
+# optional, off-by-default direct-API escalation channel: when the user opts in with renderfact-models.toml, a
+# governed review step POSTs to an OpenAI-compatible endpoint the USER chooses (local by default in the example).
+
+exclude = ["tests/**"]
+reviewed = 2026-12-19
+
+[[service]]
+id = "S-01"
+name = "OpenAI-compatible chat completions endpoint chosen by the user (optional, off by default)"
+provider = "user-configured (the example config points at a local server on localhost; a hosted provider is possible)"
+endpoints = ["{base_url}/chat/completions"]
+data_sent = "The composed prompt of one governed step (decision-capture, contextualize, vision-review): the step contract plus the document content that step reviews, and for a vision step the rendered page image inline. Sent only when the user has created renderfact-models.toml; nothing is sent otherwise, and the API key comes from the environment only. Whether the content is personal or classified depends on the user's document and endpoint choice; point it at a local endpoint for sensitive material."
+where = ["contracts/direct_api.py"]

@@ -12,25 +12,56 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install build twine
       - run: python -m build
       - run: python -m twine check dist/*
+      # Bills of materials (SBOM, CBOM, AIBOM). They go in their own directory and artifact, never in dist/,
+      # because the publish job uploads everything in dist/ to PyPI. This job holds no write token.
+      - name: Install the pinned SBOM generator (hash-locked) in its own venv
+        run: |
+          python -m venv .sbom-tool
+          .sbom-tool/bin/python -m pip install -q --require-hashes -r requirements-release.txt
+      - name: Install the built wheel into a clean venv
+        run: |
+          python -m venv .sbom-env
+          .sbom-env/bin/python -m pip install -q dist/*.whl
+      - name: Build the SBOM, CBOM and AIBOM
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          mkdir boms
+          .sbom-tool/bin/cyclonedx-py environment .sbom-env/bin/python --pyproject pyproject.toml --spec-version 1.6 --output-reproducible \
+            --output-format JSON --output-file "boms/renderfact-${VERSION}.sbom.cdx.json"
+          python tools/bom.py cbom --name renderfact --version "$VERSION" --out "boms/renderfact-${VERSION}.cbom.cdx.json"
+          python tools/bom.py aibom --name renderfact --version "$VERSION" --out "boms/renderfact-${VERSION}.aibom.cdx.json"
+          python tools/bom.py verify boms
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
           path: dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: boms
+          path: boms/
 
   publish:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: pypi
     permissions:
       id-token: write # OIDC for PyPI Trusted Publishing
@@ -40,3 +71,25 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Attach the three BOMs to the GitHub release (created here with generated notes if the maintainer has not
+  # created it yet; edit its title afterwards). The only job with a write token; it installs nothing.
+  attach-boms:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: boms
+          path: boms/
+      - name: Upload the BOMs to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes --verify-tag
+          gh release upload "$TAG" boms/*.cdx.json --clobber
