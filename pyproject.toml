@@ -49,7 +49,7 @@ dependencies = [
 Repository = "https://github.com/Wombat164/renderfact"
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-xdist>=3"]
 # optional: text previews of foreign embedded objects during re-ingestion
 embedded-preview = ["markitdown>=0.1"]
 # optional: the Visio adapter of the editable-diagram round-trip (C8.2)

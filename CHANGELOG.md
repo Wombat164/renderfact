@@ -64,6 +64,8 @@ up real tags from v0.1.0 onward, with bare-commit fallback for dev builds.
   `template-profile-example.yaml` also made louder about this profile-gating, which is deliberate
   (internal vs external-facing marking can legitimately differ) but easy to get backwards.
 
+- **Releases now carry three bills of materials (SBOM, CBOM, AIBOM) and CI is quicker** (issue #167). The release workflow builds a CycloneDX 1.6 SBOM from the built wheel in a clean venv (generator pinned and hash-locked in `requirements-release.txt`), a CBOM and an AIBOM from `tools/bom.py`, verifies them, and attaches the three files to the GitHub release. The AIBOM is generated from `docs/ai.toml`: renderfact ships no model; its only AI touchpoint is the optional, off-by-default direct-API channel to an endpoint the user configures. The CBOM states that the code uses no cryptography beyond SHA-256 content hashing. `python tools/bom.py check` runs in the hygiene job so the inventories cannot drift. CI cancels superseded pull-request runs, has a timeout on every job, caches pip, and runs the suite with `pytest-xdist`; the required check names are unchanged.
+
 ## [0.5.0] - 2026-07-11
 
 ### Fixed
